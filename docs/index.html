@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MPPT Under Partial Shading</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one 960px column. Prose first, then a live demo (controls left, curve right),
+   then verified result tables. Series colors are used for trackers only. */
+:root {
+  --bg: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.045);
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --font-head: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.06);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.06);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  padding-block: 0 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 960px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--font-head); font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.1rem, 5.5vw, 3.4rem); letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.5rem, 3.4vw, 1.9rem); letter-spacing: -0.01em; margin-bottom: 1rem; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0 0 1rem; max-width: 68ch; }
+a { color: var(--ink); }
+section { padding-top: 3.5rem; }
+.eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); margin: 0 0 1rem; font-weight: 500; }
+.sub { font-size: 1.15rem; color: var(--ink2); margin-top: 1.1rem; max-width: 62ch; }
+.status { font-size: 0.92rem; color: var(--ink2); margin-top: 1rem; }
+header.hero { padding-top: 3.5rem; }
+
+.figures { display: flex; flex-wrap: wrap; gap: 1.25rem 2.5rem; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+.figure { flex: 1 1 200px; min-width: 0; }
+.figure .num { font-family: var(--font-head); font-weight: 600; font-size: clamp(1.7rem, 4vw, 2.2rem); line-height: 1.1; letter-spacing: -0.01em; }
+.figure .cap { font-size: 0.9rem; color: var(--ink2); margin: 0.35rem 0 0; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; min-width: 0; }
+.lead { color: var(--ink2); }
+.modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.75rem; margin: 0 0 1rem; }
+.modebar .label { font-size: 0.92rem; color: var(--ink2); flex: 1 1 260px; min-width: 0; }
+button {
+  font: inherit; font-size: 0.9rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.8rem; cursor: pointer;
+}
+button:hover { background: var(--wash); }
+button[aria-pressed="true"] { border-color: var(--ink); background: var(--wash); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.demo-grid { display: grid; grid-template-columns: minmax(0, 290px) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.controls { display: flex; flex-direction: column; gap: 1rem; }
+.presets { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.slider { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.5rem; align-items: center; }
+.slider label { font-size: 0.9rem; }
+.slider output { font-size: 0.9rem; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.slider input { grid-column: 1 / -1; width: 100%; accent-color: var(--ink); margin: 0.2rem 0 0; }
+.hint { font-size: 0.85rem; color: var(--ink2); margin: 0; }
+.chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.5rem; }
+.chart-head p { margin: 0; font-size: 0.88rem; color: var(--ink2); max-width: none; }
+svg.chart { display: block; width: 100%; height: auto; }
+svg#tl { max-width: 700px; }
+svg .tick { fill: var(--muted); font-size: 14px; font-family: var(--font-body); }
+svg .axis-title { fill: var(--ink2); font-size: 14px; font-family: var(--font-body); }
+svg .gridline { stroke: var(--grid); stroke-width: 1; }
+svg .axisline { stroke: var(--axis); stroke-width: 1; }
+svg .curve { fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linejoin: round; }
+svg .gmax { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
+svg .gmax-guide { stroke: var(--ink2); stroke-width: 1; stroke-dasharray: 3 3; }
+svg .gmax-label { fill: var(--ink); font-size: 13px; font-weight: 500; font-family: var(--font-body); }
+svg .ring { stroke: var(--surface); stroke-width: 2; }
+svg .best-line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+svg .ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg .cross { stroke: var(--ink2); stroke-width: 1; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin: 0 0 0.6rem; padding: 0; list-style: none; font-size: 0.85rem; color: var(--ink2); }
+.legend li { display: inline-flex; align-items: center; gap: 0.4rem; }
+.scoreboard { margin-top: 1rem; overflow-x: auto; }
+.scoreboard table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.scoreboard th { text-align: left; font-weight: 500; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); padding: 0 0.6rem 0.5rem 0; white-space: nowrap; }
+.scoreboard td { padding: 0.55rem 0.6rem 0.55rem 0; border-top: 1px solid var(--border); vertical-align: middle; }
+.scoreboard td.num, .scoreboard th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scoreboard .who { display: flex; align-items: center; gap: 0.55rem; }
+.scoreboard .who small { display: block; color: var(--ink2); font-size: 0.8rem; line-height: 1.3; }
+.scoreboard .scanning { font-weight: 600; }
+.timeline { margin-top: 1rem; }
+.readout { font-size: 0.85rem; color: var(--ink2); margin: 0.4rem 0 0; min-height: 1.4em; font-variant-numeric: tabular-nums; max-width: none; }
+
+.prose p { color: var(--ink); }
+dl.method { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 0.9rem 1.5rem; margin: 0; }
+dl.method dt { font-family: var(--font-head); font-weight: 600; }
+dl.method dd { margin: 0; color: var(--ink); max-width: 68ch; }
+.eq { font-family: var(--font-body); font-style: italic; }
+
+.tablewrap { overflow-x: auto; margin: 0 0 1.25rem; }
+table.data { border-collapse: collapse; width: 100%; font-size: 0.92rem; min-width: 520px; }
+table.data caption { text-align: left; font-size: 0.88rem; color: var(--ink2); padding: 0 0 0.6rem; caption-side: top; }
+table.data th { text-align: left; font-weight: 500; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2); padding: 0.4rem 0.8rem 0.5rem 0; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+table.data td { padding: 0.45rem 0.8rem 0.45rem 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+table.data th.num, table.data td.num { text-align: right; }
+table.data td.strong { font-weight: 600; }
+table.data tr.group td { border-top: 1px solid var(--axis); }
+ul.plain { margin: 0 0 1rem; padding-left: 1.2rem; max-width: 68ch; }
+ul.plain li { margin-bottom: 0.5rem; }
+footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); font-size: 0.88rem; color: var(--ink2); }
+footer p { margin: 0; }
+
+@media (max-width: 780px) {
+  .demo-grid { grid-template-columns: minmax(0, 1fr); }
+  dl.method { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+  dl.method dd { margin-bottom: 0.8rem; }
+  .scoreboard .who small { display: none; }
+  section { padding-top: 2.75rem; }
+}
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header class="hero">
+    <p class="eyebrow">Undergraduate research project · Electrical Engineering</p>
+    <h1>MPPT under partial shading</h1>
+    <p class="sub">When shade falls on part of a solar string, its power curve splits into several peaks and a standard tracker can settle on the wrong one. This project measures how much energy that costs, and tests a trigger that decides when to search again even when the sensors are noisy.</p>
+    <p class="status">Status: simulation complete (Python). A converter-level model and hardware validation are the next steps.</p>
+    <div class="figures">
+      <div class="figure"><div class="num">67–78%</div><p class="cap">Efficiency of plain Perturb &amp; Observe in the two shaded cases. With uniform light it reaches 99.9%.</p></div>
+      <div class="figure"><div class="num">97.7%</div><p class="cap">Overall efficiency when a global scan is triggered by a power jump, without sensor noise.</p></div>
+      <div class="figure"><div class="num">92.8% vs 74.6%</div><p class="cap">Noise-aware trigger against a fixed 10% trigger at 5% sensor noise.</p></div>
+    </div>
+  </header>
+
+  <section id="problem">
+    <h2>The problem</h2>
+    <div class="prose">
+      <p>A solar panel does not deliver a fixed power. At any sunlight level there is one operating voltage, the maximum power point (MPP), where voltage times current is largest. A maximum power point tracker (MPPT) finds it by nudging the voltage and watching the power.</p>
+      <p>Perturb &amp; Observe (P&amp;O) is the most common tracker. It steps the voltage, compares the new power with the old one, and reverses direction when power falls. With uniform sunlight the curve has one peak, and P&amp;O finds it.</p>
+      <p>Partial shading changes that. In a series string, every module carries the same current, and each module has a bypass diode that lets current skip a module that cannot keep up. With three modules, each distinct sunlight level adds one peak to the power curve. P&amp;O only trusts its last step, so it cannot cross the valley between two peaks and stays on whichever hill it started on.</p>
+      <p>The question: how much energy does that cost, and how can a tracker look for the global peak without wasting more energy than it recovers?</p>
+    </div>
+  </section>
+
+  <section id="demo" aria-labelledby="demo-h">
+    <h2 id="demo-h">Try it: shade the string</h2>
+    <p class="lead">Three modules sit in series. Lower the sunlight on one and watch the curve split. Three trackers keep working from wherever they are. At first the page replays the four shading phases of the study. Touching any control switches to manual mode.</p>
+    <div class="modebar">
+      <span class="label" id="mode-label"></span>
+      <button type="button" id="btn-replay">Replay study scenario</button>
+      <button type="button" id="btn-pause">Pause</button>
+    </div>
+    <div class="demo-grid">
+      <div class="panel controls">
+        <div>
+          <h3>Sunlight on each module</h3>
+          <div class="presets" role="group" aria-label="Shading presets" style="margin-top:0.6rem">
+            <button type="button" data-preset="0">Uniform</button>
+            <button type="button" data-preset="1">Shade 1</button>
+            <button type="button" data-preset="2">Shade 2</button>
+            <button type="button" data-preset="3">Dimmer</button>
+          </div>
+        </div>
+        <div class="slider"><label for="g0">Module 1</label><output id="g0o"></output><input type="range" id="g0" min="100" max="1000" step="50"></div>
+        <div class="slider"><label for="g1">Module 2</label><output id="g1o"></output><input type="range" id="g1" min="100" max="1000" step="50"></div>
+        <div class="slider"><label for="g2">Module 3</label><output id="g2o"></output><input type="range" id="g2" min="100" max="1000" step="50"></div>
+        <div>
+          <h3>Sensor noise</h3>
+          <div class="slider" style="margin-top:0.6rem"><label for="noise">Power reading error</label><output id="noiseo"></output><input type="range" id="noise" min="0" max="5" step="0.5"></div>
+          <p class="hint">Set noise to 5% and watch the fixed trigger start scanning for no reason.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="chart-head"><h3>Power vs voltage</h3><p id="pv-readout"></p></div>
+        <svg class="chart" id="pv" viewBox="0 0 560 330" role="img" aria-label="Power versus voltage curve of the string with the three trackers marked on it. The scoreboard below gives the same readings as text."></svg>
+        <p class="hint" style="margin-top:0.5rem">Diamond: global maximum. Circle, square and triangle: where each tracker is operating now.</p>
+      </div>
+    </div>
+
+    <div class="panel scoreboard">
+      <table>
+        <thead><tr><th>Tracker</th><th class="num">Power now</th><th class="num">Efficiency</th><th class="num">Scans</th><th>State</th></tr></thead>
+        <tbody id="score-body"></tbody>
+      </table>
+      <p class="hint" style="margin-top:0.6rem">Efficiency is energy harvested divided by the energy available at the global maximum, over the last 200 control steps.</p>
+    </div>
+
+    <div class="panel timeline">
+      <div class="chart-head"><h3>Power over time</h3><p>Last 600 control steps</p></div>
+      <ul class="legend" id="tl-legend"></ul>
+      <svg class="chart" id="tl" viewBox="0 0 560 230" role="img" aria-label="Power harvested by each tracker over the last 600 control steps, compared with the best possible power."></svg>
+      <p class="readout" id="tl-readout">Hover over the chart to read the values at one moment.</p>
+    </div>
+  </section>
+
+  <section id="method">
+    <h2>Method</h2>
+    <dl class="method">
+      <dt>Model</dt>
+      <dd>Three modules in series, each with a bypass diode. Each module follows the single-diode equation <span class="eq">I = I<sub>ph</sub> − I<sub>0</sub>(e<sup>V/(a·N<sub>s</sub>·V<sub>t</sub>)</sup> − 1)</span>, where I<sub>ph</sub> is proportional to sunlight. Parameters: I<sub>sc</sub> = 8 A, V<sub>oc</sub> = 21.6 V, 36 cells, ideality 1.3. The string is solved by sweeping current and adding module voltages. A module whose current limit is exceeded is bypassed at −0.7 V.</dd>
+      <dt>Plain P&amp;O</dt>
+      <dd>Voltage step of 0.5 V. Reverse direction when the measured power falls.</dd>
+      <dt>Scan</dt>
+      <dd>When a trigger fires, test 25 voltages between 5% and 98% of V<sub>oc</sub>, jump to the best one, then resume P&amp;O. Each test point costs one control step, often at a poor operating point.</dd>
+      <dt>Fixed trigger</dt>
+      <dd>Fires when a power reading differs from the average of the last 5 readings by more than 10%.</dd>
+      <dt>Noise-aware trigger</dt>
+      <dd>Estimates sensor noise as the mean deviation of recent readings from that average, then sets the threshold to max(5%, 6 × noise). It waits for 10 readings before it may fire.</dd>
+      <dt>Experiment</dt>
+      <dd>Four shading phases of 300 control steps each: uniform, shade 1 (1000, 600, 300 W/m²), shade 2 (1000, 1000, 400 W/m²) and dimmer uniform (800 W/m²). Trackers start at 80% of V<sub>oc</sub>. Sensor noise is multiplicative Gaussian. Tracking efficiency is energy harvested divided by energy available at the true global maximum.</dd>
+    </dl>
+  </section>
+
+  <section id="results">
+    <h2>Results</h2>
+    <div class="tablewrap">
+      <table class="data">
+        <caption>Tracking efficiency (%) by shading phase, no sensor noise. Both scan methods behave identically without noise.</caption>
+        <thead><tr><th>Method</th><th class="num">Uniform</th><th class="num">Shade 1</th><th class="num">Shade 2</th><th class="num">Dimmer</th><th class="num">Overall</th></tr></thead>
+        <tbody>
+          <tr><td>Plain P&amp;O</td><td class="num">99.9</td><td class="num">78.3</td><td class="num">67.4</td><td class="num">99.9</td><td class="num strong">89.3</td></tr>
+          <tr><td>Scan, fixed or noise-aware trigger</td><td class="num">99.9</td><td class="num">97.0</td><td class="num">96.5</td><td class="num">96.4</td><td class="num strong">97.7</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Without noise, plain P&amp;O loses 22% and 33% of the available power in the two shaded phases, and a scan recovers almost all of it. Scanning has a cost. In the last phase there is no valley to cross, and both scan methods score 96.4% against 99.9% for plain P&amp;O.</p>
+
+    <div class="tablewrap">
+      <table class="data">
+        <caption>Effect of sensor noise, averaged over 40 random runs of the four-phase experiment. A scan counts as a catch if it starts within 15 steps of a real shade change. Any other scan counts as false.</caption>
+        <thead><tr><th>Noise</th><th>Method</th><th class="num">Efficiency (%)</th><th class="num">Scans</th><th class="num">False scans</th><th class="num">Real changes caught (of 3)</th></tr></thead>
+        <tbody>
+          <tr class="group"><td>0%</td><td>Plain P&amp;O</td><td class="num">89.3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td></td><td>Fixed trigger</td><td class="num">97.7</td><td class="num">3.0</td><td class="num">0.0</td><td class="num">3.0</td></tr>
+          <tr><td></td><td>Noise-aware</td><td class="num">97.7</td><td class="num">3.0</td><td class="num">0.0</td><td class="num">3.0</td></tr>
+          <tr class="group"><td>2%</td><td>Plain P&amp;O</td><td class="num">88.7</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td></td><td>Fixed trigger</td><td class="num">97.0</td><td class="num">3.0</td><td class="num">0.1</td><td class="num">2.9</td></tr>
+          <tr><td></td><td>Noise-aware</td><td class="num">96.8</td><td class="num">3.0</td><td class="num">0.2</td><td class="num">2.8</td></tr>
+          <tr class="group"><td>3%</td><td>Plain P&amp;O</td><td class="num">88.3</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td></td><td>Fixed trigger</td><td class="num">94.3</td><td class="num">6.0</td><td class="num">3.3</td><td class="num">2.7</td></tr>
+          <tr><td></td><td>Noise-aware</td><td class="num strong">95.6</td><td class="num">2.5</td><td class="num">0.1</td><td class="num">2.4</td></tr>
+          <tr class="group"><td>5%</td><td>Plain P&amp;O</td><td class="num">87.5</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td></td><td>Fixed trigger</td><td class="num">74.6</td><td class="num">29.6</td><td class="num">28.1</td><td class="num">1.5</td></tr>
+          <tr><td></td><td>Noise-aware</td><td class="num strong">92.8</td><td class="num">2.2</td><td class="num">0.1</td><td class="num">2.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>At 5% noise the fixed trigger fires about 28 false scans per run. Roughly 700 of the 1,200 steps then go to sweeping, and efficiency falls to 74.6%, below plain P&amp;O at 87.5%. The noise-aware trigger stays at 92.8%. At 2% noise the two triggers perform alike, so the advantage appears only once noise is large enough to fool a fixed threshold. The price is detection: at 5% noise the noise-aware trigger catches 2.0 of the 3 real changes on average.</p>
+
+    <div class="tablewrap">
+      <table class="data">
+        <caption>Effect of the multiplier k in the noise-aware threshold, 5% sensor noise, 20 random runs per row. The main table uses k = 6.</caption>
+        <thead><tr><th class="num">k</th><th class="num">Efficiency (%)</th><th class="num">False scans</th><th class="num">Real changes caught (of 3)</th></tr></thead>
+        <tbody>
+          <tr><td class="num">3</td><td class="num">79.1</td><td class="num">22.2</td><td class="num">1.4</td></tr>
+          <tr><td class="num">4</td><td class="num">90.6</td><td class="num">5.6</td><td class="num">2.1</td></tr>
+          <tr><td class="num strong">6</td><td class="num strong">93.0</td><td class="num">0.2</td><td class="num">2.0</td></tr>
+          <tr><td class="num">10</td><td class="num">93.0</td><td class="num">0.0</td><td class="num">1.9</td></tr>
+          <tr><td class="num">15</td><td class="num">91.1</td><td class="num">0.0</td><td class="num">1.1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A small k sets the threshold low, so noise triggers scans. A large k sets it high, so real shade changes are missed. Values around 6 to 10 balance the two in this setup.</p>
+  </section>
+
+  <section id="limits">
+    <h2>Limitations and next steps</h2>
+    <h3 style="margin-bottom:0.6rem">Limitations</h3>
+    <ul class="plain">
+      <li>The converter is ideal. The tracker sets the PV voltage directly, with no switching, duty cycle or converter dynamics.</li>
+      <li>Cell temperature is fixed, series resistance is left out, and the module parameters are illustrative, not taken from a datasheet.</li>
+      <li>Noise is independent Gaussian on each reading. Real sensors also have offset, delay and quantisation.</li>
+      <li>A trigger based on power jumps can miss a shade change that barely moves power at the current operating point. In the move to the last phase, power at the old operating point fell only 14%, yet the true maximum is 324 W against the 232 W the tracker was holding.</li>
+      <li>Three modules and four shading patterns, simulation only.</li>
+    </ul>
+    <h3 style="margin: 1.25rem 0 0.6rem">Next steps</h3>
+    <ul class="plain">
+      <li>Rebuild the best cases in Simulink with a boost converter and compare against these results.</li>
+      <li>Validate one case on hardware with a small boost converter and a microcontroller (planned).</li>
+      <li>Replace the scan with a model that predicts the best operating voltage from the shading pattern (planned).</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Simulation code is in Python. This page runs a JavaScript port of the same model, checked against the Python results: identical curves and peak counts, and efficiencies that agree within run-to-run noise.</p>
+  </footer>
+</div>
+
+<script>
+/* MPPT engine: JavaScript port of the Python model (pv_mppt study).
+   Same parameters and logic as the notebook cells: PV string model,
+   Perturb & Observe, scan with fixed trigger, scan with noise-aware trigger. */
+
+const PV = {
+  Isc: 8.0,            // short-circuit current of one module at 1000 W/m^2 [A]
+  Voc: 21.6,           // open-circuit voltage of one module [V]
+  A: 1.3 * 36 * 0.02585,   // ideality * cells * thermal voltage [V]
+  VBYPASS: 0.7         // bypass diode forward drop [V]
+};
+PV.I0 = PV.Isc / (Math.exp(PV.Voc / PV.A) - 1);
+
+function moduleVoltage(I, G) {
+  const Iph = PV.Isc * G / 1000;
+  const arg = Math.max(Iph - I + PV.I0, 1e-30) / PV.I0;
+  const V = PV.A * Math.log(arg);
+  return Math.max(V, -PV.VBYPASS);
+}
+
+/* Build the P-V curve of a series string for irradiances Gs (W/m^2). */
+function buildCurve(Gs) {
+  const Imax = PV.Isc * Math.max(...Gs) / 1000;
+  const N = 6000;
+  const Vall = new Float64Array(N), Iall = new Float64Array(N);
+  for (let k = 0; k < N; k++) {
+    // current points crowd towards the knee, where voltage collapses
+    const x = Math.pow(10, -12 + 12 * (k / (N - 1)));   // 1e-12 ... 1
+    const I = Imax * (1 - x);                          // Imax ... 0
+    let V = 0;
+    for (const G of Gs) V += moduleVoltage(I, G);
+    Vall[k] = V; Iall[k] = I;
+  }
+  // keep V >= 0; k runs from high current (low voltage) to zero current (Voc),
+  // so voltage is already in ascending order
+  const Vs = [], Is = [];
+  for (let k = 0; k < N; k++) {
+    if (Vall[k] >= 0) { Vs.push(Vall[k]); Is.push(Iall[k]); }
+  }
+  const curve = { Vs, Is, voc: Vs[Vs.length - 1] };
+  curve.current = function (v) {
+    if (v <= Vs[0]) return Is[0];
+    if (v >= curve.voc) return Is[Is.length - 1];
+    let lo = 0, hi = Vs.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (Vs[mid] <= v) lo = mid; else hi = mid;
+    }
+    const t = (v - Vs[lo]) / (Vs[hi] - Vs[lo] || 1);
+    return Is[lo] + t * (Is[hi] - Is[lo]);
+  };
+  let pmax = -1, vmpp = 0;
+  for (let k = 0; k < Vs.length; k++) {
+    const p = Vs[k] * Is[k];
+    if (p > pmax) { pmax = p; vmpp = Vs[k]; }
+  }
+  curve.pmax = pmax; curve.vmpp = vmpp;
+  // peaks: same definition as the Python notebook
+  const M = 800, pp = [];
+  for (let k = 0; k < M; k++) {
+    const v = 0.5 + (curve.voc - 0.5) * k / (M - 1);
+    pp.push(v * curve.current(v));
+  }
+  let peaks = 0;
+  for (let k = 1; k < M - 1; k++) {
+    const d0 = pp[k] - pp[k - 1], d1 = pp[k + 1] - pp[k];
+    if (d0 > 0 && d1 <= 0) peaks++;
+  }
+  curve.peaks = peaks;
+  curve.power = (v) => v * curve.current(v);
+  return curve;
+}
+
+function randn(rng) {
+  let u = 0, v = 0;
+  while (u === 0) u = rng();
+  while (v === 0) v = rng();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function mean(a) { let s = 0; for (const x of a) s += x; return a.length ? s / a.length : 0; }
+
+/* A tracker. kind: "po" (plain P&O), "fixed" (scan, fixed 10% trigger),
+   "adaptive" (scan, noise-aware trigger). */
+function makeTracker(kind, v0) {
+  return {
+    kind, v: v0, dir: +1, pPrev: null,
+    scanning: false, queue: [], samples: [],
+    recent: [], dev: [], scans: 0,
+    step: 0.5, scanPoints: 25, fixedTrigger: 0.10, k: 6.0, floor: 0.05, warmup: 10
+  };
+}
+
+/* Advance one control step. Returns {p: true power, v: voltage used}. */
+function stepTracker(tr, curve, noise, rng) {
+  const v = tr.v;
+  const pTrue = curve.power(v);
+  const p = pTrue * (1 + noise * randn(rng));       // what the sensor reports
+  const out = { p: pTrue, v };
+
+  if (tr.scanning) {
+    tr.samples.push([v, p]);
+    if (tr.queue.length) {
+      tr.v = tr.queue.shift();
+    } else {
+      let best = tr.samples[0];
+      for (const s of tr.samples) if (s[1] > best[1]) best = s;
+      tr.v = best[0];
+      tr.scanning = false; tr.pPrev = null; tr.dir = +1; tr.recent.length = 0;
+    }
+    return out;
+  }
+
+  let fire = false;
+  if (tr.kind !== "po" && tr.recent.length >= 3) {
+    const ref = mean(tr.recent);
+    const change = Math.abs(p - ref) / ref;
+    let thr, ready;
+    if (tr.kind === "fixed") { thr = tr.fixedTrigger; ready = true; }
+    else {
+      const noiseLevel = tr.dev.length ? mean(tr.dev) : 0;
+      thr = Math.max(tr.floor, tr.k * noiseLevel);
+      ready = tr.dev.length >= tr.warmup;
+    }
+    fire = ready && change > thr;
+    if (!fire) { tr.dev.push(change); if (tr.dev.length > 20) tr.dev.shift(); }
+  }
+  if (fire) {
+    tr.scans++;
+    tr.scanning = true; tr.samples = [];
+    const lo = 0.05 * curve.voc, hi = 0.98 * curve.voc, n = tr.scanPoints;
+    const grid = [];
+    for (let k = 0; k < n; k++) grid.push(lo + (hi - lo) * k / (n - 1));
+    tr.v = grid[0]; tr.queue = grid.slice(1);
+    return out;
+  }
+  if (tr.kind !== "po") { tr.recent.push(p); if (tr.recent.length > 5) tr.recent.shift(); }
+
+  if (tr.pPrev !== null && p < tr.pPrev) tr.dir = -tr.dir;
+  tr.pPrev = p;
+  tr.v = Math.min(Math.max(tr.v + tr.dir * tr.step, 1.0), curve.voc);
+  return out;
+}
+
+/* Small seeded random generator (mulberry32) so tests are repeatable. */
+function makeRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+
+</script>
+<script>
+(function () {
+  "use strict";
+  var NS = "http://www.w3.org/2000/svg";
+  function $(id) { return document.getElementById(id); }
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  var PHASES = [
+    { name: "Uniform sunlight", G: [1000, 1000, 1000] },
+    { name: "Shade 1", G: [1000, 600, 300] },
+    { name: "Shade 2", G: [1000, 1000, 400] },
+    { name: "Dimmer, uniform", G: [800, 800, 800] }
+  ];
+  var PHASE_LEN = 300, HIST = 600, EFFWIN = 200;
+  var KINDS = [
+    { kind: "po", name: "Plain P&O", desc: "Climbs the nearest hill", color: "var(--s1)", dash: "" },
+    { kind: "fixed", name: "Scan, fixed trigger", desc: "Scans when power jumps by 10%", color: "var(--s2)", dash: "7 4" },
+    { kind: "adaptive", name: "Scan, noise-aware trigger", desc: "Threshold follows measured noise", color: "var(--s3)", dash: "1.5 4" }
+  ];
+
+  var state = {
+    G: [1000, 600, 300], noise: 0.03, paused: false, mode: "scenario",
+    phase: 0, phaseStep: 0, curve: null, curveDirty: true,
+    trackers: [], lastV: [0, 0, 0], lastP: [0, 0, 0], hist: null, rng: Math.random
+  };
+
+  /* ---------- glyphs (shape + color, so identity never rests on color alone) ---------- */
+  function glyph(i, size) {
+    var s = size || 16, c = KINDS[i].color, h = s / 2;
+    var svg = '<svg width="' + s + '" height="' + s + '" viewBox="0 0 ' + s + ' ' + s + '" aria-hidden="true">';
+    if (i === 0) svg += '<circle cx="' + h + '" cy="' + h + '" r="' + (h - 1) + '" fill="' + c + '"/>';
+    if (i === 1) svg += '<rect x="2" y="2" width="' + (s - 4) + '" height="' + (s - 4) + '" fill="' + c + '"/>';
+    if (i === 2) svg += '<path d="M' + h + ' 1.5 L' + (s - 1.5) + ' ' + (s - 2) + ' L1.5 ' + (s - 2) + ' Z" fill="' + c + '"/>';
+    return svg + "</svg>";
+  }
+  function lineSample(i) {
+    var c = i < 0 ? "var(--muted)" : KINDS[i].color;
+    var d = i < 0 ? "" : KINDS[i].dash;
+    var w = i < 0 ? 1.5 : 2;
+    return '<svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><line x1="1" y1="5" x2="29" y2="5" stroke="' + c +
+      '" stroke-width="' + w + '" stroke-linecap="round"' + (d ? ' stroke-dasharray="' + d + '"' : "") + "/></svg>";
+  }
+
+  /* ---------- chart geometry ---------- */
+  var PV_W = 560, PV_H = 330, PV_ML = 48, PV_MR = 12, PV_MT = 16, PV_MB = 40, XMAX = 70, YMAX = 450;
+  function px(v) { return PV_ML + v / XMAX * (PV_W - PV_ML - PV_MR); }
+  function py(p) { return PV_H - PV_MB - p / YMAX * (PV_H - PV_MT - PV_MB); }
+  var TL_W = 560, TL_H = 230, TL_ML = 48, TL_MR = 12, TL_MT = 12, TL_MB = 30;
+  function tx(i) { return TL_ML + i / (HIST - 1) * (TL_W - TL_ML - TL_MR); }
+  function ty(p) { return TL_H - TL_MB - p / YMAX * (TL_H - TL_MT - TL_MB); }
+
+  var pv = $("pv"), tl = $("tl");
+  var curvePath, gmax, gmaxGuide, gmaxLabel, dots = [], tlLines = [], tlBest, crossLine;
+
+  function buildAxes() {
+    var i, y, x, t;
+    for (i = 0; i <= 4; i++) {
+      y = py(i * 100);
+      el("line", { x1: PV_ML, x2: PV_W - PV_MR, y1: y, y2: y, "class": i === 0 ? "axisline" : "gridline" }, pv);
+      t = el("text", { x: PV_ML - 8, y: y + 4, "text-anchor": "end", "class": "tick" }, pv); t.textContent = i * 100;
+    }
+    for (i = 0; i <= 7; i++) {
+      x = px(i * 10);
+      el("line", { x1: x, x2: x, y1: py(0), y2: py(0) + 4, "class": "axisline" }, pv);
+      t = el("text", { x: x, y: py(0) + 18, "text-anchor": "middle", "class": "tick" }, pv); t.textContent = i * 10;
+    }
+    t = el("text", { x: (PV_ML + PV_W - PV_MR) / 2, y: PV_H - 6, "text-anchor": "middle", "class": "axis-title" }, pv); t.textContent = "String voltage (V)";
+    t = el("text", { x: 13, y: (PV_MT + PV_H - PV_MB) / 2, "text-anchor": "middle", "class": "axis-title", transform: "rotate(-90 13 " + ((PV_MT + PV_H - PV_MB) / 2) + ")" }, pv); t.textContent = "Power (W)";
+    curvePath = el("path", { "class": "curve" }, pv);
+    gmaxGuide = el("line", { "class": "gmax-guide" }, pv);
+    gmax = el("path", { "class": "gmax", d: "M0 -8 L8 0 L0 8 L-8 0 Z" }, pv);
+    gmaxLabel = el("text", { "class": "gmax-label", "text-anchor": "middle" }, pv);
+    gmaxLabel.textContent = "global max";
+    // draw big to small so all three stay visible when they sit on the same point
+    var d0 = el("circle", { r: 9, fill: KINDS[0].color, "class": "ring" }, pv);
+    var d1 = el("rect", { x: -6.5, y: -6.5, width: 13, height: 13, fill: KINDS[1].color, "class": "ring" }, pv);
+    var d2 = el("path", { d: "M0 -6.5 L6.5 5 L-6.5 5 Z", fill: KINDS[2].color, "class": "ring" }, pv);
+    dots = [d0, d1, d2];
+
+    for (i = 0; i <= 4; i++) {
+      y = ty(i * 100);
+      el("line", { x1: TL_ML, x2: TL_W - TL_MR, y1: y, y2: y, "class": i === 0 ? "axisline" : "gridline" }, tl);
+      t = el("text", { x: TL_ML - 8, y: y + 4, "text-anchor": "end", "class": "tick" }, tl); t.textContent = i * 100;
+    }
+    t = el("text", { x: (TL_ML + TL_W - TL_MR) / 2, y: TL_H - 6, "text-anchor": "middle", "class": "axis-title" }, tl); t.textContent = "Time (older to newer)";
+    t = el("text", { x: 13, y: (TL_MT + TL_H - TL_MB) / 2, "text-anchor": "middle", "class": "axis-title", transform: "rotate(-90 13 " + ((TL_MT + TL_H - TL_MB) / 2) + ")" }, tl); t.textContent = "Power (W)";
+    tlBest = el("path", { "class": "best-line" }, tl);
+    for (i = 0; i < 3; i++) {
+      var attrs = { "class": "ln", stroke: KINDS[i].color };
+      if (KINDS[i].dash) attrs["stroke-dasharray"] = KINDS[i].dash;
+      tlLines.push(el("path", attrs, tl));
+    }
+    crossLine = el("line", { "class": "cross", y1: TL_MT, y2: TL_H - TL_MB, visibility: "hidden" }, tl);
+  }
+
+  /* ---------- simulation state ---------- */
+  function initTrackers() {
+    state.trackers = KINDS.map(function (k) { return makeTracker(k.kind, 0.8 * state.curve.voc); });
+    state.hist = { p: [[], [], []], best: [] };
+  }
+  function setG(G) {
+    state.G = G.slice();
+    state.curve = buildCurve(state.G);
+    state.curveDirty = true;
+    for (var i = 0; i < state.trackers.length; i++) state.trackers[i].v = Math.min(state.trackers[i].v, state.curve.voc);
+    syncControls();
+  }
+  function advance() {
+    if (state.mode === "scenario") {
+      if (state.phaseStep >= PHASE_LEN) {
+        state.phase = (state.phase + 1) % PHASES.length;
+        state.phaseStep = 0;
+        setG(PHASES[state.phase].G);
+      }
+      state.phaseStep++;
+    }
+    var c = state.curve;
+    for (var i = 0; i < 3; i++) {
+      var o = stepTracker(state.trackers[i], c, state.noise, state.rng);
+      state.lastV[i] = o.v; state.lastP[i] = o.p;
+      var h = state.hist.p[i]; h.push(o.p); if (h.length > HIST) h.shift();
+    }
+    state.hist.best.push(c.pmax); if (state.hist.best.length > HIST) state.hist.best.shift();
+  }
+
+  /* ---------- rendering ---------- */
+  function fmt(x, d) { return x.toFixed(d); }
+  function renderCurve() {
+    var c = state.curve, d = "", n = 400, k;
+    for (k = 0; k <= n; k++) {
+      var v = c.voc * k / n;
+      d += (k ? "L" : "M") + px(v).toFixed(1) + " " + py(c.power(v)).toFixed(1);
+    }
+    curvePath.setAttribute("d", d);
+    var gx = px(c.vmpp), gy = py(c.pmax);
+    gmax.setAttribute("transform", "translate(" + gx + " " + gy + ")");
+    gmaxGuide.setAttribute("x1", gx); gmaxGuide.setAttribute("x2", gx);
+    gmaxGuide.setAttribute("y1", gy + 9); gmaxGuide.setAttribute("y2", py(0));
+    gmaxLabel.setAttribute("x", Math.min(Math.max(gx, PV_ML + 36), PV_W - PV_MR - 36));
+    gmaxLabel.setAttribute("y", gy - 14);
+    var levels = new Set(state.G).size;
+    $("pv-readout").textContent = "Global maximum " + fmt(c.pmax, 0) + " W at " + fmt(c.vmpp, 1) + " V · " +
+      levels + (levels === 1 ? " sunlight level, " : " sunlight levels, ") + c.peaks + (c.peaks === 1 ? " peak" : " peaks");
+  }
+  function pathOf(arr, mapY) {
+    var off = HIST - arr.length, d = "";
+    for (var i = 0; i < arr.length; i++) d += (i ? "L" : "M") + tx(off + i).toFixed(1) + " " + mapY(arr[i]).toFixed(1);
+    return d;
+  }
+  function rollingEff(i) {
+    var p = state.hist.p[i], b = state.hist.best, n = Math.min(EFFWIN, p.length), sp = 0, sb = 0;
+    for (var k = p.length - n; k < p.length; k++) { sp += p[k]; sb += b[k]; }
+    return sb > 0 ? 100 * sp / sb : 0;
+  }
+  function render() {
+    if (state.curveDirty) { renderCurve(); state.curveDirty = false; }
+    var i;
+    for (i = 0; i < 3; i++) {
+      dots[i].setAttribute("transform", "translate(" + px(state.lastV[i]).toFixed(1) + " " + py(state.lastP[i]).toFixed(1) + ")");
+      tlLines[i].setAttribute("d", pathOf(state.hist.p[i], ty));
+    }
+    tlBest.setAttribute("d", pathOf(state.hist.best, ty));
+    var rows = "";
+    for (i = 0; i < 3; i++) {
+      var t = state.trackers[i];
+      rows += '<tr><td><span class="who">' + glyph(i, 16) + '<span>' + KINDS[i].name + '<small>' + KINDS[i].desc + '</small></span></span></td>' +
+        '<td class="num">' + fmt(state.lastP[i], 0) + ' W</td><td class="num">' + fmt(rollingEff(i), 1) + '%</td>' +
+        '<td class="num">' + (KINDS[i].kind === "po" ? "–" : t.scans) + '</td>' +
+        '<td' + (t.scanning ? ' class="scanning"' : "") + '>' + (t.scanning ? "Scanning" : "Tracking") + '</td></tr>';
+    }
+    $("score-body").innerHTML = rows;
+    if (state.mode === "scenario") {
+      $("mode-label").textContent = "Study scenario · phase " + (state.phase + 1) + " of 4 · " + PHASES[state.phase].name +
+        " (" + state.G.join(", ") + " W/m²)";
+    } else {
+      $("mode-label").textContent = "Manual mode · you control the sunlight";
+    }
+  }
+
+  /* ---------- controls ---------- */
+  function syncControls() {
+    for (var i = 0; i < 3; i++) { $("g" + i).value = state.G[i]; $("g" + i + "o").textContent = state.G[i] + " W/m²"; }
+    $("noise").value = state.noise * 100;
+    $("noiseo").textContent = fmt(state.noise * 100, 1) + "%";
+    var btns = document.querySelectorAll("[data-preset]");
+    for (var b = 0; b < btns.length; b++) {
+      var P = PHASES[+btns[b].getAttribute("data-preset")].G;
+      var same = P[0] === state.G[0] && P[1] === state.G[1] && P[2] === state.G[2];
+      btns[b].setAttribute("aria-pressed", same ? "true" : "false");
+    }
+  }
+  function goManual() { state.mode = "manual"; }
+  function bind() {
+    [0, 1, 2].forEach(function (i) {
+      $("g" + i).addEventListener("input", function (e) {
+        goManual();
+        var G = state.G.slice(); G[i] = +e.target.value; setG(G); render();
+      });
+    });
+    $("noise").addEventListener("input", function (e) { state.noise = +e.target.value / 100; syncControls(); });
+    var btns = document.querySelectorAll("[data-preset]");
+    for (var b = 0; b < btns.length; b++) {
+      btns[b].addEventListener("click", function (e) {
+        goManual(); setG(PHASES[+e.currentTarget.getAttribute("data-preset")].G); render();
+      });
+    }
+    $("btn-pause").addEventListener("click", function () {
+      state.paused = !state.paused;
+      $("btn-pause").textContent = state.paused ? "Play" : "Pause";
+    });
+    $("btn-replay").addEventListener("click", function () {
+      state.mode = "scenario"; state.phase = 0; state.phaseStep = 0;
+      state.curve = buildCurve(PHASES[0].G); state.G = PHASES[0].G.slice();
+      initTrackers(); state.curveDirty = true; syncControls();
+      state.paused = false; $("btn-pause").textContent = "Pause";
+      render();
+    });
+    tl.addEventListener("pointermove", function (e) {
+      var r = tl.getBoundingClientRect();
+      var x = (e.clientX - r.left) / r.width * TL_W;
+      var n = state.hist.best.length, off = HIST - n;
+      var idx = Math.round((x - TL_ML) / (TL_W - TL_ML - TL_MR) * (HIST - 1)) - off;
+      if (idx < 0 || idx >= n) { return; }
+      crossLine.setAttribute("x1", tx(off + idx)); crossLine.setAttribute("x2", tx(off + idx));
+      crossLine.setAttribute("visibility", "visible");
+      $("tl-readout").textContent = "Best possible " + fmt(state.hist.best[idx], 0) + " W · Plain P&O " + fmt(state.hist.p[0][idx], 0) +
+        " W · Fixed trigger " + fmt(state.hist.p[1][idx], 0) + " W · Noise-aware " + fmt(state.hist.p[2][idx], 0) + " W";
+    });
+    tl.addEventListener("pointerleave", function () {
+      crossLine.setAttribute("visibility", "hidden");
+      $("tl-readout").textContent = "Hover over the chart to read the values at one moment.";
+    });
+  }
+
+  /* ---------- start ---------- */
+  function start() {
+    var lg = "";
+    for (var i = 0; i < 3; i++) lg += "<li>" + lineSample(i) + KINDS[i].name + "</li>";
+    lg += "<li>" + lineSample(-1) + "Best possible</li>";
+    $("tl-legend").innerHTML = lg;
+
+    buildAxes();
+    state.curve = buildCurve(PHASES[0].G); state.G = PHASES[0].G.slice();
+    initTrackers();
+    syncControls();
+    // fast-forward so the first view already shows a shaded phase after the trackers have reacted
+    for (var s = 0; s < PHASE_LEN + 150; s++) advance();
+    bind();
+    render();
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) { state.paused = true; $("btn-pause").textContent = "Play"; }
+    setInterval(function () { if (!state.paused) { advance(); render(); } }, 40);
+  }
+  start();
+})();
+</script>
+
+</body>
+</html>
