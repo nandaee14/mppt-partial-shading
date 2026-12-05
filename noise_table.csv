@@ -1,0 +1,13 @@
+Noise %,Method,Efficiency %,Scans,False scans,Real changes caught (of 3)
+0,Plain P&O,89.3,0.0,0.0,0.0
+0,"Scan, fixed trigger",97.7,3.0,0.0,3.0
+0,"Scan, noise-aware trigger",97.7,3.0,0.0,3.0
+2,Plain P&O,88.7,0.0,0.0,0.0
+2,"Scan, fixed trigger",97.0,3.0,0.1,2.9
+2,"Scan, noise-aware trigger",96.8,3.0,0.2,2.8
+3,Plain P&O,88.3,0.0,0.0,0.0
+3,"Scan, fixed trigger",94.3,6.0,3.3,2.7
+3,"Scan, noise-aware trigger",95.6,2.5,0.1,2.4
+5,Plain P&O,87.5,0.0,0.0,0.0
+5,"Scan, fixed trigger",74.6,29.6,28.1,1.5
+5,"Scan, noise-aware trigger",92.8,2.2,0.1,2.0
